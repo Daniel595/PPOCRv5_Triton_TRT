@@ -95,6 +95,7 @@ class TritonPythonModel:
             else:
                 rec_texts = []
                 rec_scores = []
+                angles = []
 
             text = np.array(rec_texts, dtype=np.object_)
             box = np.array(dt_boxes, dtype='float32')
