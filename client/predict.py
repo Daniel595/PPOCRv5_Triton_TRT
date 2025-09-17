@@ -1,25 +1,13 @@
-import numpy as np 
-import glob, os
 import cv2
 from triton_client import TritonClient
 
-client = TritonClient('localhost:8001', 'det-rec-ensemble', shm=False)
-
-
+client = TritonClient('localhost:8001', 'PPOCR_pipeline', shm=True)
 crops = ['img_12.jpg']
-# crops = glob.glob('ocr_crops/*.png')
+img = cv2.imread(crops[0])
+img = cv2.imread(crops[0])
+# img = cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE)
+# img = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)
+# img = cv2.rotate(img, cv2.ROTATE_180)
+result = client.triton_predict(0, [img[None]])
+print(result)
 
-for crop in sorted(crops):
-    img = cv2.imread(crop)
-    print(crop, img.shape)
-    # try:
-    result = client.triton_predict(0, [img[None]])
-    # batch = np.stack((img, img), 0)
-    # result = client.triton_predict(0, [batch])
-    print(result)
-    for txt, conf in zip(result['rec_text'], result['rec_score']):
-        text = txt.decode("utf-8")
-        # if text.startswith('N') and len(text) == 10:
-        print(f'text: {text} ({conf:.2f})')
-    # except:
-    #     pass
