@@ -6,7 +6,7 @@ import triton_python_backend_utils as pb_utils
 
 
 def predict(x, model_name="OCRv5_det"):
-    assert model_name in ['OCRv5_det', 'OCRv5_rec'], f'Mode {model_name} not supported'
+    assert model_name in ['OCRv5_det', 'OCRv5_rec', 'PP-LCNet_textline_ori', 'PP-LCNet_doc_ori'], f'Mode {model_name} not supported'
     inputs = [pb_utils.Tensor("x", x)]
     outputs = ["fetch_name_0"]
     output = pb_utils.InferenceRequest(model_name=model_name,
@@ -33,39 +33,27 @@ def calc_angles(dt_boxes):
     angle_deg[angle_deg > 90] -= 180
     return angle_deg
 
-def calc_text_angle(bbox):
-    # bbox hat die Form [x1, y1, x2, y2, x3, y3, x4, y4]
-    x1, y1, x2, y2, x3, y3, x4, y4 = bbox
-    
-    # Verwende die obere Kante der Bounding Box (z. B. zwischen Punkt 1 und Punkt 2)
-    delta_x = x2 - x1
-    delta_y = y2 - y1
-    
-    # Berechne den Winkel in Radiant mit arctan2
-    winkel_rad = np.arctan2(delta_y, delta_x)
-    
-    # Konvertiere den Winkel in Grad
-    winkel_grad = np.degrees(winkel_rad)
-    
-    # Normalisiere den Winkel auf [0, 180°], da Text oft in Leserichtung oder um 180° gedreht ist
-    winkel_grad = winkel_grad % 180
-    
-    return winkel_grad
-
 class TritonPythonModel:
     def initialize(self, args):
         from det_preprocess import Preprocessor as DetPre
         from det_postprocess import Postprocessor as DetPost
-        from rec_preprocess import Preprocessor as RecPre
+        from rec_preprocess import RecPreprocessor as RecPre
         from rec_postprocess import Postprocessor as RecPost
+        from doc_ori_preprocess import PreProcessor as DocPre
+        self.doc_pre = DocPre()
         self.det_preprocessing = DetPre()
-        self.det_model = partial(predict, model_name='OCRv5_det')
         self.det_postprocessing = DetPost()
         self.rec_preprocessing = RecPre()
-        self.rec_model = partial(predict, model_name='OCRv5_rec')
         dir_name = os.path.dirname(os.path.realpath(__file__)) 
         dict_path = os.path.join(dir_name, 'v5.txt')
         self.rec_postprocessing = RecPost(dict_path)
+        
+        self.det_model = partial(predict, model_name='OCRv5_det')
+        self.rec_model = partial(predict, model_name='OCRv5_rec')
+        self.doc_ori_model = partial(predict, model_name='PP-LCNet_doc_ori')
+        self.textline_ori_model = partial(predict, model_name='PP-LCNet_textline_ori')
+        self.unwarping_model = partial(predict, model_name='UVDoc')
+
 
     def execute(self, requests):
 
@@ -74,37 +62,50 @@ class TritonPythonModel:
         for request in requests:
 
             input_image = pb_utils.get_input_tensor_by_name(request, "image").as_numpy()
-            batch = input_image #[0]  # Batch=1
+            batch = input_image
+
+            # use_doc_ori = pb_utils.get_input_tensor_by_name(request, "use_doc_orientation")
+            # use_textline_ori = pb_utils.get_input_tensor_by_name(request, "use_textline_orientation")
+            # if use_doc_ori is None:
+            #     use_doc_ori = False
+            # else:
+            #     use_doc_ori = use_doc_ori.as_numpy()[0]
+            # if use_textline_ori is None:
+            #     use_textline_ori = False
+            # else:
+            #     use_textline_ori = use_textline_ori.as_numpy()[0]
+            
             
             ####################################
             ######### PPOCR Pipeline ###########
             ####################################
 
-            ### TODO: Document Orientation
-            ### TODO: Textline Orientation
+            ### TODO: Document Orientation [1,8]x3x224x224
             ### TODO: Image Unwarping
+            ### TODO: Textline Orientation [1,8]x3x80x160
             
             resize_imgs, im_infos = self.det_preprocessing(batch)
             det_output = self.det_model(resize_imgs)
             dt_boxes = self.det_postprocessing(det_output, im_infos)
             
             if len(dt_boxes):
-                list_crop_img = self.rec_preprocessing(batch[0], dt_boxes)
-                rec_output = self.rec_model(list_crop_img)
-                rec_texts, rec_scores = self.rec_postprocessing(rec_output)
+                text_crops, angles = self.rec_preprocessing(batch[0], dt_boxes)
+                rec_output = self.rec_model(text_crops)
+                rec_texts, rec_scores, angles = self.rec_postprocessing(rec_output, angles)
             else:
                 rec_texts = []
                 rec_scores = []
-            
 
             text = np.array(rec_texts, dtype=np.object_)
             box = np.array(dt_boxes, dtype='float32')
             score = np.array(rec_scores, dtype='float32')
-            mask = score>=0.5
+            angles = np.array(angles, dtype='float32')
+            angles[angles>180] -= 360
+            mask = score >= 0.5
             out_tensors = [
                 pb_utils.Tensor("text", text[mask]),
                 pb_utils.Tensor("box", box[mask]),
-                pb_utils.Tensor("angle", text_angle(box[mask])),
+                pb_utils.Tensor("angle", angles[mask]),
                 pb_utils.Tensor("score", score[mask])
             ]
             responses.append(pb_utils.InferenceResponse(output_tensors=out_tensors))

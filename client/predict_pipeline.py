@@ -11,15 +11,16 @@ import time
 
 crops = ['img_12.jpg']
 # crops = glob.glob('ocr_crops/*.png')
-crops = ['ocr_crops/img_9_crop_0.png']
+# crops = ['ocr_crops/img_9_crop_0.png']
 crops = ['ocr_crops/img_75_crop_0.png']
 
 img = cv2.imread(crops[0])
-img = cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE)
+# img = cv2.rotate(img, cv2.ROTATE_90_COUNTERCLOCKWISE)
 # img = cv2.rotate(img, cv2.ROTATE_90_CLOCKWISE)
+img = cv2.rotate(img, cv2.ROTATE_180)
 cv2.imwrite('rot.png', img)
 t0 = time.time()
-for k in range(10):
+for k in range(1):
     # print(crop, img.shape)
     client.triton_enqueue(k, [img[None]])
     # try:
@@ -35,10 +36,11 @@ for k in range(10):
     # except:
     #     pass
 
-for k in range(10):
+for k in range(1):
     print(client.out_q.get())
     print(k)
 t1 = time.time()
 
 diff = t1-t0
-print(500/diff)
+print(1/diff)
+

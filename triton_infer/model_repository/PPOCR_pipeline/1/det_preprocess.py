@@ -4,6 +4,7 @@ from PIL import Image
 import math
 import numpy as np
 
+
 class Preprocessor:
     def __init__(self):
         self.det_preprocess = DetPreprocess()

@@ -5,8 +5,8 @@ class Postprocessor:
     def __init__(self, dict_path):
         self.rec_postprocess = CTCLabelDecode(dict_path)
 
-    def __call__(self, rec_output):
-        return self.rec_postprocess(rec_output)
+    def __call__(self, rec_output, rotations):
+        return self.rec_postprocess(rec_output, rotations)
 
 class BaseRecLabelDecode:
     def __init__(self, character_dict_path=None, use_space_char=True):
@@ -57,13 +57,55 @@ class BaseRecLabelDecode:
         return [0]  # for ctc blank
 
 
+# class CTCLabelDecode(BaseRecLabelDecode):
+#     """ Convert between text-label and text-index """
+
+#     def __init__(self, character_dict_path=None, use_space_char=True):
+#         super().__init__(character_dict_path)
+
+#     def __call__(self, preds, label=None, *args, **kwargs):
+#         if isinstance(preds, tuple) or isinstance(preds, list):
+#             preds = preds[-1]
+
+#         preds_idx = preds.argmax(axis=2)
+#         preds_prob = preds.max(axis=2)
+#         text = self.decode(preds_idx, preds_prob, remove_duplicate=True)
+
+#         rec_texts, rec_scores = [], []
+#         for res in text:
+#             rec_texts.append(res[0])
+#             rec_scores.append(res[1])
+#         return rec_texts, rec_scores
+
+
+#     def add_special_char(self, dict_character):
+#         dict_character = ['blank'] + dict_character
+#         return dict_character
+
 class CTCLabelDecode(BaseRecLabelDecode):
     """ Convert between text-label and text-index """
 
     def __init__(self, character_dict_path=None, use_space_char=True):
         super().__init__(character_dict_path)
 
-    def __call__(self, preds, label=None, *args, **kwargs):
+    def validate_rotation(self, rec_texts, rec_scores, angles):
+        half = len(rec_texts)//2
+        txt0, txt1 = rec_texts[:half], rec_texts[half:]
+        score0, score1 = rec_scores[:half], rec_scores[half:]
+        angle0, angle1 = angles[:half], angles[half:]
+        text, score, angle = [], [], []
+        for t0, s0, t1, s1, a0, a1 in zip(txt0, score0, txt1, score1, angle0, angle1):
+            if s0 > s1:
+                text.append(t0)
+                score.append(s0)
+                angle.append(a0)
+            else:
+                text.append(t1)
+                score.append(s1)
+                angle.append(a1)
+        return text, score, angle
+
+    def __call__(self, preds, rotations, label=None, *args, **kwargs):
         if isinstance(preds, tuple) or isinstance(preds, list):
             preds = preds[-1]
 
@@ -75,7 +117,7 @@ class CTCLabelDecode(BaseRecLabelDecode):
         for res in text:
             rec_texts.append(res[0])
             rec_scores.append(res[1])
-        return rec_texts, rec_scores
+        return self.validate_rotation(rec_texts, rec_scores, rotations)
 
 
     def add_special_char(self, dict_character):

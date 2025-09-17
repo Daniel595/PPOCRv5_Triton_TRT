@@ -3,13 +3,6 @@ import numpy as np
 import cv2
 import math
 
-class Preprocessor:
-    def __init__(self):
-        self.rec_preprocessor = RecPreprocessor()
-
-    def __call__(self, img_raw, dt_boxes):
-        list_crop_img = self.rec_preprocessor(img_raw, dt_boxes)
-        return list_crop_img
 
 class RecPreprocessor:
     def __init__(self, rec_image_shape=[3, 48, 320], input_shape=None, max_imgW=1280):
@@ -19,10 +12,11 @@ class RecPreprocessor:
         self.batch = ToBatch()
     
     def __call__(self, img_raw, dt_boxes):
-        crop_list = self.crop.run(img_raw, dt_boxes)
-        norm_crops = self.normalize(crop_list)
+        crop_list, angles = self.crop.run(img_raw, dt_boxes)
+        crop_list_180 = [cv2.rotate(crop, cv2.ROTATE_180) for crop in crop_list]
+        norm_crops = self.normalize(crop_list + crop_list_180)
         batch = self.batch(norm_crops)[0]
-        return batch
+        return batch, np.concatenate((angles, angles + 180))
 
 
 class OCRReisizeNormImg:
@@ -130,9 +124,11 @@ class Crop:
         # if self.det_box_type == "quad":
         dt_boxes = np.array(dt_boxes)
         output_list = []
+        angles = []
         for bno in range(len(dt_boxes)):
             tmp_box = copy.deepcopy(dt_boxes[bno])
-            img_crop = self.get_minarea_rect_crop(img_raw, tmp_box)
+            img_crop, angle = self.get_minarea_rect_crop(img_raw, tmp_box)
+            angles.append(angle)
             output_list.append(img_crop)
         # elif self.det_box_type == "poly":
         #     output_list = []
@@ -142,7 +138,7 @@ class Crop:
         #         img_crop = self.get_poly_rect_crop(img.copy(), tmp_box)
         #         output_list.append(img_crop)
                 
-        return output_list
+        return output_list, np.array(angles)
 
     def get_minarea_rect_crop(self, img: np.ndarray, points: np.ndarray) -> np.ndarray:
         """
@@ -173,8 +169,8 @@ class Crop:
             index_c = 2
 
         box = [points[index_a], points[index_b], points[index_c], points[index_d]]
-        crop_img = self.get_rotate_crop_image(img, np.array(box))
-        return crop_img
+        crop_img, angle = self.get_rotate_crop_image(img, np.array(box))
+        return crop_img, angle
 
     def get_rotate_crop_image(self, img: np.ndarray, points: list) -> np.ndarray:
         """
@@ -219,4 +215,72 @@ class Crop:
         dst_img_height, dst_img_width = dst_img.shape[0:2]
         if dst_img_height * 1.0 / dst_img_width >= 1.5:
             dst_img = np.rot90(dst_img)
-        return dst_img
+            rot = 1
+        else:
+            rot = 0
+        return dst_img, rot
+
+    def get_rotate_crop_image(self, img: np.ndarray, points: np.ndarray):
+        """
+        Crop and rotate the input image based on the given four points to form a perspective-transformed image.
+        Also returns the rotation angle of the box.
+
+        Args:
+            img (np.ndarray): The input image array.
+            points (np.ndarray): Array of shape (4,2) defining the crop region in the image.
+
+        Returns:
+            tuple:
+                np.ndarray: The transformed image array.
+                float: Rotation angle in degrees (counter-clockwise).
+        """
+        assert len(points) == 4, "shape of points must be 4*2"
+        points = np.array(points, dtype=np.float32)
+
+        # ---- Crop size ----
+        img_crop_width = int(
+            max(
+                np.linalg.norm(points[0] - points[1]),
+                np.linalg.norm(points[2] - points[3]),
+            )
+        )
+        img_crop_height = int(
+            max(
+                np.linalg.norm(points[0] - points[3]),
+                np.linalg.norm(points[1] - points[2]),
+            )
+        )
+
+        pts_std = np.float32(
+            [
+                [0, 0],
+                [img_crop_width, 0],
+                [img_crop_width, img_crop_height],
+                [0, img_crop_height],
+            ]
+        )
+
+        # ---- Perspective transform ----
+        M = cv2.getPerspectiveTransform(points, pts_std)
+        dst_img = cv2.warpPerspective(
+            img,
+            M,
+            (img_crop_width, img_crop_height),
+            borderMode=cv2.BORDER_REPLICATE,
+            flags=cv2.INTER_CUBIC,
+        )
+
+        # ---- Orientation angle ----
+        # Vector along the top edge (points[0] -> points[1])
+        v = points[1] - points[0]
+        angle_rad = np.arctan2(v[1], v[0])  # y,x
+        angle_deg = np.degrees(angle_rad)
+
+        # ---- Optional rotation correction if aspect ratio weird ----
+        dst_img_height, dst_img_width = dst_img.shape[0:2]
+        if dst_img_height * 1.0 / dst_img_width >= 1.5:
+            dst_img = np.rot90(dst_img)
+            angle_deg += 90
+            if angle_deg > 180:
+                angle_deg -= 360
+        return dst_img, angle_deg

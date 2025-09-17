@@ -7,7 +7,7 @@ services:
       - --model-repository=/models
       - --model-control-mode=explicit
       - --load-model=*
-      - --log-verbose=1 
+      # - --log-verbose=1 
       # - --log-info=1
     deploy:
       resources:
