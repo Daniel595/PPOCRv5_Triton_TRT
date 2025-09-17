@@ -1,0 +1,1 @@
+from paddlex.inference.pipelines.ocr.pipeline import OCRPipeline
