@@ -18,21 +18,6 @@ def predict(x, model_name="OCRv5_det"):
         raise pb_utils.TritonModelException(response.error().message())
     output = pb_utils.get_output_tensor_by_name(response, outputs[0]).as_numpy()
     return output
-
-def calc_angles(dt_boxes):
-    cv2.boxPoints()
-    d10 = np.linalg.norm(dt_boxes[:,1] - dt_boxes[:,0], axis=1)
-    d12 = np.linalg.norm(dt_boxes[:,2] - dt_boxes[:,1], axis=1)
-    use_vertical = d12 > d10
-    v = np.where(use_vertical[:,None],
-                 dt_boxes[:,2] - dt_boxes[:,1],
-                 dt_boxes[:,1] - dt_boxes[:,0])
-    angle_rad = np.arctan2(v[:,1], v[:,0])
-    angle_deg = np.degrees(angle_rad)
-    angle_deg = (angle_deg + 180) % 180
-    angle_deg[angle_deg > 90] -= 180
-    return angle_deg
-
 class TritonPythonModel:
     def initialize(self, args):
         from det_preprocess import Preprocessor as DetPre
